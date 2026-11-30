@@ -105,7 +105,7 @@ end
 --
 -- `starts` are headings that just became foldable. A new fold copies the closed state of
 -- the fold above it, which would hide the task that made it foldable, so each is opened.
--- One inside a closed parent is left: nothing shows there to be hidden.
+-- One inside a closed parent is skipped: :foldopen there would open the parent.
 local function refresh(buf, relevel, starts, opens, closes)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     if is_ours(win) and vim.wo[win].foldmethod == "expr" then
@@ -205,8 +205,8 @@ end
 function M.update(buf, old, new, first, last, new_last)
   local relevel = not vim.deep_equal(old.folds, new.folds)
   local fold_done = buffers.options().fold_done
-  -- Most edits end here. With the levels unchanged no line moved, so the done headings
-  -- compare by line number and nothing waiting for typing to end needs moving.
+  -- Most edits end here. Unchanged levels mean an unchanged line count, so the done
+  -- headings compare by line number and nothing waiting for typing to end needs moving.
   if not relevel and (not fold_done or vim.deep_equal(old.done, new.done)) then
     return
   end
