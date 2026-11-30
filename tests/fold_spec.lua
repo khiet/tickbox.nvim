@@ -707,6 +707,23 @@ describe("fold", function()
         assert.are.same({ false }, closed({ 1 }))
       end)
 
+      it("keeps a fold the user opened across a :e style FileType", function()
+        h.open({ "# H", "- [x] a" })
+        vim.api.nvim_win_set_cursor(0, { 1, 0 })
+        vim.cmd("normal! zo")
+        vim.bo.filetype = "markdown"
+        assert.are.same({ false }, closed({ 1 }))
+      end)
+
+      it("keeps each fold as it was through a whole-buffer replacement", function()
+        local lines = { "# A", "- [x] a", "# B", "- [x] b" }
+        h.open(lines)
+        vim.api.nvim_win_set_cursor(0, { 1, 0 })
+        vim.cmd("normal! zo")
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+        assert.are.same({ false, true }, closed({ 1, 3 }))
+      end)
+
       it("keeps closed folds closed when setup turns fold_done off", function()
         h.open({ "# H", "- [x] a" })
         tickbox.setup({ fold = true })
