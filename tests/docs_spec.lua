@@ -40,6 +40,7 @@ local surface = {
   "progress = false",
   "auto_check_parent = false",
   "fold = false",
+  "fold_done = false",
   "links = true",
   "compact = true",
   "TickboxLink",
@@ -184,7 +185,11 @@ describe("docs", function()
 
     it("lists folding in Features and shows every opt-in option on", function()
       between("fold", "## Features", "## Requirements")
-      between("opts = { progress = true, auto_check_parent = true, fold = true }", "## Features", "## Requirements")
+      between(
+        "opts = { progress = true, auto_check_parent = true, fold = true, fold_done = true }",
+        "## Features",
+        "## Requirements"
+      )
     end)
 
     it("points each shortened rules section at the help file", function()

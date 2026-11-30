@@ -86,6 +86,8 @@ end
 -- `counts`: by line number, `{ done, total }` for each task and heading with at least one
 --   counted task under it, by the rule `count` applies.
 -- `folds`: for every line, its 'foldexpr' result as a string.
+-- `done`: a set of the line numbers of done headings: those with at least one counted
+--   task under them, all checked.
 --
 -- A task's descendants are the task lines after it with a greater indentation, up to the
 -- first non-blank line indented the same or less. A heading's tasks run to the next
@@ -146,11 +148,16 @@ function M.build(lines)
   for lnum in pairs(tasks) do
     record(lnum, M.descendants(tasks, lnum))
   end
+  local done = {}
   for _, heading in ipairs(headings) do
     record(heading.lnum, heading.tasks)
+    local count = counts[heading.lnum]
+    if count and count.done == count.total then
+      done[heading.lnum] = true
+    end
   end
 
-  return { tasks = tasks, counts = counts, folds = fold_levels(#lines, headings) }
+  return { tasks = tasks, counts = counts, folds = fold_levels(#lines, headings), done = done }
 end
 
 -- The build result for the buffer's current text. Callers must not modify it.

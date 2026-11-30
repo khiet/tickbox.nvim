@@ -23,6 +23,8 @@ local defaults = {
   auto_check_parent = false,
   -- Folds headings that have tasks. Off leaves every fold option untouched.
   fold = false,
+  -- Closes the fold of a heading whose counted tasks are all checked. Needs `fold`.
+  fold_done = false,
   -- Draws inline links on task lines as their label.
   links = true,
   -- Draws the box one space from the task text instead of padded to the prefix's width.
