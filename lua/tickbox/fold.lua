@@ -16,6 +16,11 @@ local EXPR = "v:lua.require'tickbox.fold'.expr()"
 -- line number.
 local awaiting_insert_end = {}
 
+-- Windows that got the folds while typing, when Neovim builds none. Their done headings
+-- close once typing ends. Kept by window, since a first close belongs to the window that
+-- is new to the folds; an edit is followed by every window showing the buffer.
+local awaiting_first_close = {}
+
 function M.expr()
   return tree.get(0).folds[vim.v.lnum] or "0"
 end
@@ -70,15 +75,15 @@ local function set_closed(lnums, closed)
   end
 end
 
--- Has `flush` run for the buffer once typing is over. ModeChanged covers the usual end
--- of typing. The scheduled check covers `r`, which edits in replace mode without firing
--- ModeChanged; while typing goes on, it finds the mode unchanged and does nothing.
-local flush
-local function await_insert_end(buf, pending)
-  awaiting_insert_end[buf] = pending
+-- Has `catch_up` run once typing is over, for what was just left waiting. ModeChanged
+-- covers the usual end of typing. The scheduled check covers `r`, which edits in replace
+-- mode without firing ModeChanged; while typing goes on, it finds the mode unchanged and
+-- does nothing.
+local catch_up
+local function await_typing_end()
   vim.schedule(function()
     if not is_typing() then
-      flush(buf)
+      catch_up()
     end
   end)
 end
@@ -96,14 +101,13 @@ local function apply(win)
     vim.opt_local.foldtext = ""
     vim.opt_local.foldlevel = 99
     if buffers.options().fold_done then
-      local done = tree.get(0).done
       if is_typing() then
         -- A picker opens a file from its prompt, in insert mode. The folds come when the
         -- mode ends, and the done headings close then.
-        local buf = vim.api.nvim_get_current_buf()
-        await_insert_end(buf, vim.tbl_extend("force", awaiting_insert_end[buf] or {}, done))
+        awaiting_first_close[win] = true
+        await_typing_end()
       else
-        set_closed(vim.tbl_keys(done), true)
+        set_closed(vim.tbl_keys(tree.get(0).done), true)
       end
     end
   end)
@@ -205,7 +209,7 @@ local function changes(old, new, first, last, new_last)
 end
 
 -- Catches the buffer's windows up on the edits that waited for typing to end.
-flush = function(buf)
+local function flush(buf)
   local pending = awaiting_insert_end[buf]
   if not pending or not vim.api.nvim_buf_is_valid(buf) then
     awaiting_insert_end[buf] = nil
@@ -219,6 +223,9 @@ flush = function(buf)
   if vim.api.nvim_win_get_buf(win) == buf and is_ours(win) then
     vim.cmd("silent! normal! zv")
   end
+  if not buffers.options().fold_done then
+    return
+  end
   -- After zv, which would open a heading the typing just made done. Each heading goes by
   -- what it is now, whatever it passed through while typing.
   local done = tree.get(buf).done
@@ -227,6 +234,28 @@ flush = function(buf)
     table.insert(done[lnum] and closes or opens, lnum)
   end
   refresh(buf, false, {}, opens, closes)
+end
+
+-- Every waiting buffer and window, not only the current ones: typing may have ended
+-- somewhere else than where it left them waiting. The buffers go first, so a window new
+-- to the folds ends with all its done headings closed.
+catch_up = function()
+  for _, buf in ipairs(vim.tbl_keys(awaiting_insert_end)) do
+    flush(buf)
+  end
+  local wins = vim.tbl_keys(awaiting_first_close)
+  awaiting_first_close = {}
+  for _, win in ipairs(wins) do
+    if vim.api.nvim_win_is_valid(win) and is_ours(win) and vim.wo[win].foldmethod == "expr" then
+      vim.api.nvim_win_call(win, function()
+        -- Builds the folds that typing held back.
+        vim.opt_local.foldmethod = "expr"
+        if buffers.options().fold_done then
+          set_closed(vim.tbl_keys(tree.get(0).done), true)
+        end
+      end)
+    end
+  end
 end
 
 -- Brings the buffer's windows up to date after an edit, given the tree tables before and
@@ -262,7 +291,8 @@ function M.update(buf, old, new, first, last, new_last)
       for _, lnum in ipairs(vim.list_extend(became_done, stopped_done)) do
         pending[lnum] = true
       end
-      await_insert_end(buf, pending)
+      awaiting_insert_end[buf] = pending
+      await_typing_end()
     end
   else
     refresh(buf, relevel, starts, stopped_done, became_done)
@@ -307,11 +337,7 @@ function M.start()
       group = group,
       pattern = "[iR]*:[^iR]*",
       callback = function()
-        -- Every waiting buffer, not only the current one: typing may have ended in
-        -- another buffer than the one that waited.
-        for _, buf in ipairs(vim.tbl_keys(awaiting_insert_end)) do
-          flush(buf)
-        end
+        catch_up()
       end,
     })
   end
