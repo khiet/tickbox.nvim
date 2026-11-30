@@ -764,6 +764,32 @@ describe("fold", function()
         assert.are.same({ false, true }, closed({ 1, 3 }))
       end)
 
+      it("leaves a window with 'nofoldenable' alone, where Neovim builds no folds", function()
+        vim.cmd("enew!")
+        vim.wo.foldenable = false
+        h.open({ "# H", "- [x] a", "- [ ] b" })
+        assert.are.equal(0, vim.fn.foldlevel(1))
+        vim.cmd("3Tickbox toggle")
+        vim.cmd("3Tickbox toggle")
+        vim.wo.foldenable = true
+        assert.are.same({ false }, closed({ 1 }))
+      end)
+
+      -- A picker opens the file from its prompt, still in insert mode, where Neovim
+      -- builds no folds.
+      it("starts closed in a buffer opened from insert mode, once the mode ends", function()
+        h.open({ "text" })
+        vim.v.errmsg = ""
+        local during
+        h.type("i<PROBE><Esc>", function()
+          h.open({ "# H", "- [x] a", "# I", "- [ ] b" })
+          during = vim.fn.foldlevel(1)
+        end)
+        assert.are.equal("", vim.v.errmsg)
+        assert.are.equal(0, during)
+        assert.are.same({ true, false }, closed({ 1, 3 }))
+      end)
+
       it("keeps closed folds closed when setup turns fold_done off", function()
         h.open({ "# H", "- [x] a" })
         tickbox.setup({ fold = true })
