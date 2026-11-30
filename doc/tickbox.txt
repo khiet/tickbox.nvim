@@ -183,8 +183,10 @@ sub-heading closes under a parent that is not done.
 
 An edit typed in insert or replace mode takes effect when the mode ends. The
 cursor is not moved: when the fold it is in closes, it shows on the heading.
-Reloading with |:edit| and calling `setup` again keep each window's folds as
-they are, and turning `fold_done` off neither closes nor opens anything.
+Calling `setup` again keeps each window's folds as they are, and turning
+`fold_done` off neither closes nor opens anything. Reloading with |:edit|
+makes Neovim open every fold, so done headings close again as on a first open.
+A heading inside a closed fold changes too, which shows once that fold opens.
 
 ==============================================================================
 COMPACT BOX                                                  *tickbox-compact*

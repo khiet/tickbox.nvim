@@ -12,7 +12,8 @@ local group = vim.api.nvim_create_augroup("tickbox_fold", { clear = true })
 local EXPR = "v:lua.require'tickbox.fold'.expr()"
 
 -- Buffers whose folds went stale during insert mode. Keyed by buffer number, each a set
--- of the headings that became done while typing, by their current line number.
+-- of the headings that became done or stopped being done while typing, by their current
+-- line number.
 local awaiting_insert_end = {}
 
 function M.expr()
@@ -23,17 +24,35 @@ local function is_ours(win)
   return vim.wo[win].foldexpr == EXPR
 end
 
--- Closes the fold of each heading in `lnums`, in the current window. On a line inside a
--- closed fold, :foldclose would close the fold around that one instead, so such a line is
--- skipped, and the last heading goes first for a sub-heading to close before its parent.
-local function close(lnums)
+-- Runs `fn` with the closed folds around the heading on `lnum` opened, so that it can
+-- change that heading's own fold, and closes them again. On a line inside a closed fold,
+-- :foldopen and :foldclose act on the fold around it instead.
+local function inside_closed_parents(lnum, fn)
+  local outer = vim.fn.foldclosed(lnum)
+  if outer == -1 or outer == lnum then
+    return fn()
+  end
+  vim.cmd(outer .. "foldopen")
+  -- Each pass must open a fold nearer `lnum`, or this would not end.
+  if vim.fn.foldclosed(lnum) ~= outer then
+    inside_closed_parents(lnum, fn)
+  end
+  vim.cmd(outer .. "foldclose")
+end
+
+-- Opens or closes the fold of each heading in `lnums`, in the current window. A heading
+-- inside a closed parent changes too, which shows once the parent is opened. The last
+-- heading goes first, so a parent closing does not have to be undone for its sub-heading.
+local function set_closed(lnums, closed)
   table.sort(lnums, function(a, b)
     return a > b
   end)
   for _, lnum in ipairs(lnums) do
-    if vim.fn.foldclosed(lnum) == -1 then
-      vim.cmd(lnum .. "foldclose")
-    end
+    inside_closed_parents(lnum, function()
+      if (vim.fn.foldclosed(lnum) == lnum) ~= closed then
+        vim.cmd(lnum .. (closed and "foldclose" or "foldopen"))
+      end
+    end)
   end
 end
 
@@ -50,7 +69,7 @@ local function apply(win)
     vim.opt_local.foldtext = ""
     vim.opt_local.foldlevel = 99
     if buffers.options().fold_done then
-      close(vim.tbl_keys(tree.get(0).done))
+      set_closed(vim.tbl_keys(tree.get(0).done), true)
     end
   end)
 end
@@ -84,20 +103,23 @@ end
 -- heading far above it folds. So with `relevel`, 'foldmethod' is set again, which
 -- invalidates the whole window and, unlike zx, keeps closed folds closed.
 --
--- A heading inside a closed parent is not opened: :foldopen there would open the parent.
-local function refresh(buf, relevel, opens, closes)
+-- `starts` are headings that just became foldable. A new fold copies the closed state of
+-- the fold above it, which would hide the task that made it foldable, so each is opened.
+-- One inside a closed parent is left: nothing shows there to be hidden.
+local function refresh(buf, relevel, starts, opens, closes)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     if is_ours(win) and vim.wo[win].foldmethod == "expr" then
       vim.api.nvim_win_call(win, function()
         if relevel then
           vim.opt_local.foldmethod = "expr"
         end
-        for _, lnum in ipairs(opens) do
+        for _, lnum in ipairs(starts) do
           if vim.fn.foldclosed(lnum) == lnum then
             vim.cmd(lnum .. "foldopen")
           end
         end
-        close(closes)
+        set_closed(opens, false)
+        set_closed(closes, true)
       end)
     end
   end
@@ -124,9 +146,7 @@ local function origins(lnum, first, last, new_last)
 end
 
 -- What an edit changed about the headings, from the tree tables `old` to `new`:
--- `starts`: the lines starting a fold that did not before. A new fold copies the closed
---   state of the fold above it, which would hide the task that just made it foldable, so
---   the caller opens these.
+-- `starts`: the lines starting a fold that did not before.
 -- `became_done` and `stopped_done`: the foldable headings that crossed into and out of
 --   being done. A heading that was done already is in neither, which is what leaves one
 --   the user opened alone.
@@ -162,24 +182,21 @@ local function flush(buf)
     return
   end
   awaiting_insert_end[buf] = nil
-  refresh(buf, true, {}, {})
+  refresh(buf, true, {}, {}, {})
   -- Lines moved while typing, so new starts cannot be traced to the old levels. But
   -- typing happens at the cursor, so the fold it just made is the one here.
   local win = vim.api.nvim_get_current_win()
   if vim.api.nvim_win_get_buf(win) == buf and is_ours(win) then
     vim.cmd("silent! normal! zv")
   end
-  -- After zv, which would open a heading the typing just made done. One that stopped
-  -- being done again before the typing ended stays open.
+  -- After zv, which would open a heading the typing just made done. Each heading goes by
+  -- what it is now, whatever it passed through while typing.
   local done = tree.get(buf).done
-  refresh(
-    buf,
-    false,
-    {},
-    vim.tbl_filter(function(lnum)
-      return done[lnum]
-    end, vim.tbl_keys(pending))
-  )
+  local opens, closes = {}, {}
+  for lnum in pairs(pending) do
+    table.insert(done[lnum] and closes or opens, lnum)
+  end
+  refresh(buf, false, {}, opens, closes)
 end
 
 -- Brings the buffer's windows up to date after an edit, given the tree tables before and
@@ -210,9 +227,9 @@ function M.update(buf, old, new, first, last, new_last)
   end
 
   if is_typing() then
-    if relevel or #became_done > 0 then
+    if relevel or #became_done > 0 or #stopped_done > 0 then
       pending = pending or {}
-      for _, lnum in ipairs(became_done) do
+      for _, lnum in ipairs(vim.list_extend(became_done, stopped_done)) do
         pending[lnum] = true
       end
       awaiting_insert_end[buf] = pending
@@ -224,8 +241,8 @@ function M.update(buf, old, new, first, last, new_last)
         end
       end)
     end
-  elseif relevel or #became_done > 0 or #stopped_done > 0 then
-    refresh(buf, relevel, vim.list_extend(starts, stopped_done), became_done)
+  else
+    refresh(buf, relevel, starts, stopped_done, became_done)
   end
 end
 
@@ -268,6 +285,16 @@ function M.start()
       pattern = "[iR]*:[^iR]*",
       callback = function(args)
         flush(args.buf)
+      end,
+    })
+  end
+  if buffers.options().fold and buffers.options().fold_done then
+    -- A reload drops every closed fold, in windows that are ours already and so are not
+    -- applied to again. Done headings start closed there as in a new window.
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      group = group,
+      callback = function(args)
+        refresh(args.buf, false, {}, {}, vim.tbl_keys(tree.get(args.buf).done))
       end,
     })
   end
