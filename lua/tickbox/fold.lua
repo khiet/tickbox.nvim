@@ -16,12 +16,22 @@ local EXPR = "v:lua.require'tickbox.fold'.expr()"
 -- line number.
 local awaiting_insert_end = {}
 
+-- Windows that got the folds while typing, when Neovim builds none. Their done headings
+-- close once typing ends. Kept by window, since a first close belongs to the window that
+-- is new to the folds; an edit is followed by every window showing the buffer.
+local awaiting_first_close = {}
+
 function M.expr()
   return tree.get(0).folds[vim.v.lnum] or "0"
 end
 
 local function is_ours(win)
   return vim.wo[win].foldexpr == EXPR
+end
+
+local function is_typing()
+  local mode = vim.api.nvim_get_mode().mode:sub(1, 1)
+  return mode == "i" or mode == "R"
 end
 
 -- Runs `fn` with the closed folds around the heading on `lnum` opened, so that it can
@@ -43,17 +53,39 @@ end
 -- Opens or closes the fold of each heading in `lnums`, in the current window. A heading
 -- inside a closed parent changes too, which shows once the parent is opened. The last
 -- heading goes first, so a parent closing does not have to be undone for its sub-heading.
+--
+-- With 'nofoldenable' no fold reads as closed, so there is nothing to tell apart and the
+-- window is left alone. A heading without a fold is skipped, since :foldclose raises an
+-- error there: Neovim builds no folds while typing.
 local function set_closed(lnums, closed)
+  if not vim.wo.foldenable then
+    return
+  end
   table.sort(lnums, function(a, b)
     return a > b
   end)
   for _, lnum in ipairs(lnums) do
-    inside_closed_parents(lnum, function()
-      if (vim.fn.foldclosed(lnum) == lnum) ~= closed then
-        vim.cmd(lnum .. (closed and "foldclose" or "foldopen"))
-      end
-    end)
+    if vim.fn.foldlevel(lnum) > 0 then
+      inside_closed_parents(lnum, function()
+        if (vim.fn.foldclosed(lnum) == lnum) ~= closed then
+          vim.cmd(lnum .. (closed and "foldclose" or "foldopen"))
+        end
+      end)
+    end
   end
+end
+
+-- Has `catch_up` run once typing is over, for what was just left waiting. ModeChanged
+-- covers the usual end of typing. The scheduled check covers `r`, which edits in replace
+-- mode without firing ModeChanged; while typing goes on, it finds the mode unchanged and
+-- does nothing.
+local catch_up
+local function await_typing_end()
+  vim.schedule(function()
+    if not is_typing() then
+      catch_up()
+    end
+  end)
 end
 
 -- Skips a window that is already ours: reapplying on every BufWinEnter or :e would undo a
@@ -69,7 +101,14 @@ local function apply(win)
     vim.opt_local.foldtext = ""
     vim.opt_local.foldlevel = 99
     if buffers.options().fold_done then
-      set_closed(vim.tbl_keys(tree.get(0).done), true)
+      if is_typing() then
+        -- A picker opens a file from its prompt, in insert mode. The folds come when the
+        -- mode ends, and the done headings close then.
+        awaiting_first_close[win] = true
+        await_typing_end()
+      else
+        set_closed(vim.tbl_keys(tree.get(0).done), true)
+      end
     end
   end)
 end
@@ -169,11 +208,6 @@ local function changes(old, new, first, last, new_last)
   return starts, became_done, stopped_done
 end
 
-local function is_typing()
-  local mode = vim.api.nvim_get_mode().mode:sub(1, 1)
-  return mode == "i" or mode == "R"
-end
-
 -- Catches the buffer's windows up on the edits that waited for typing to end.
 local function flush(buf)
   local pending = awaiting_insert_end[buf]
@@ -189,6 +223,9 @@ local function flush(buf)
   if vim.api.nvim_win_get_buf(win) == buf and is_ours(win) then
     vim.cmd("silent! normal! zv")
   end
+  if not buffers.options().fold_done then
+    return
+  end
   -- After zv, which would open a heading the typing just made done. Each heading goes by
   -- what it is now, whatever it passed through while typing.
   local done = tree.get(buf).done
@@ -197,6 +234,28 @@ local function flush(buf)
     table.insert(done[lnum] and closes or opens, lnum)
   end
   refresh(buf, false, {}, opens, closes)
+end
+
+-- Every waiting buffer and window, not only the current ones: typing may have ended
+-- somewhere else than where it left them waiting. The buffers go first, so a window new
+-- to the folds ends with all its done headings closed.
+catch_up = function()
+  for _, buf in ipairs(vim.tbl_keys(awaiting_insert_end)) do
+    flush(buf)
+  end
+  local wins = vim.tbl_keys(awaiting_first_close)
+  awaiting_first_close = {}
+  for _, win in ipairs(wins) do
+    if vim.api.nvim_win_is_valid(win) and is_ours(win) and vim.wo[win].foldmethod == "expr" then
+      vim.api.nvim_win_call(win, function()
+        -- Builds the folds that typing held back.
+        vim.opt_local.foldmethod = "expr"
+        if buffers.options().fold_done then
+          set_closed(vim.tbl_keys(tree.get(0).done), true)
+        end
+      end)
+    end
+  end
 end
 
 -- Brings the buffer's windows up to date after an edit, given the tree tables before and
@@ -233,13 +292,7 @@ function M.update(buf, old, new, first, last, new_last)
         pending[lnum] = true
       end
       awaiting_insert_end[buf] = pending
-      -- `r` edits in replace mode without ever firing ModeChanged, so nothing else would
-      -- catch up after it. While typing goes on, this finds the mode unchanged and waits.
-      vim.schedule(function()
-        if not is_typing() then
-          flush(buf)
-        end
-      end)
+      await_typing_end()
     end
   else
     refresh(buf, relevel, starts, stopped_done, became_done)
@@ -283,8 +336,8 @@ function M.start()
     vim.api.nvim_create_autocmd("ModeChanged", {
       group = group,
       pattern = "[iR]*:[^iR]*",
-      callback = function(args)
-        flush(args.buf)
+      callback = function()
+        catch_up()
       end,
     })
   end

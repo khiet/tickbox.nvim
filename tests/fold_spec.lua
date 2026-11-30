@@ -530,7 +530,7 @@ describe("fold", function()
         vim.bo[buf].bufhidden = "hide"
         vim.cmd("new")
         vim.cmd("only!")
-        vim.cmd("buffer " .. buf)
+        vim.cmd("buffer! " .. buf)
         assert.are.same({ true }, closed({ 1 }))
         vim.bo[buf].bufhidden = "wipe"
       end)
@@ -762,6 +762,70 @@ describe("fold", function()
         vim.cmd("normal! zo")
         vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
         assert.are.same({ false, true }, closed({ 1, 3 }))
+      end)
+
+      it("leaves a window with 'nofoldenable' alone, where Neovim builds no folds", function()
+        vim.cmd("enew!")
+        vim.wo.foldenable = false
+        h.open({ "# H", "- [x] a", "- [ ] b" })
+        assert.are.equal(0, vim.fn.foldlevel(1))
+        vim.cmd("3Tickbox toggle")
+        vim.cmd("3Tickbox toggle")
+        vim.wo.foldenable = true
+        assert.are.same({ false }, closed({ 1 }))
+      end)
+
+      -- A picker opens the file from its prompt, still in insert mode, where Neovim
+      -- builds no folds.
+      it("starts closed in a buffer opened from insert mode, once the mode ends", function()
+        h.open({ "text" })
+        vim.v.errmsg = ""
+        local during
+        h.type("i<PROBE><Esc>", function()
+          h.open({ "# H", "- [x] a", "# I", "- [ ] b" })
+          during = { vim.wo.foldmethod, vim.wo.foldexpr:find("tickbox", 1, true) ~= nil, vim.fn.foldlevel(1) }
+        end)
+        assert.are.equal("", vim.v.errmsg)
+        assert.are.same({ "expr", true, 0 }, during)
+        assert.are.same({ true, false }, closed({ 1, 3 }))
+      end)
+
+      it("closes it there when insert mode ends in another window", function()
+        h.open({ "text" })
+        local first = vim.api.nvim_get_current_win()
+        h.type("i<PROBE><Esc>", function()
+          h.open({ "# H", "- [x] a" })
+          vim.cmd("new")
+        end)
+        assert.are_not.equal(first, vim.api.nvim_get_current_win())
+        assert.are.equal(1, vim.api.nvim_win_call(first, function()
+          return vim.fn.foldclosed(1)
+        end))
+      end)
+
+      it("leaves the heading as it is in a window that had the folds already", function()
+        h.open({ "# H", "- [x] a" })
+        local had_folds = vim.api.nvim_get_current_win()
+        vim.cmd("1foldopen")
+        vim.cmd("split")
+        vim.cmd("setlocal foldexpr=")
+        h.type("i<PROBE><Esc>", function()
+          vim.bo.filetype = "markdown"
+        end)
+        assert.are.same({ true }, closed({ 1 }))
+        assert.are.equal(-1, vim.api.nvim_win_call(had_folds, function()
+          return vim.fn.foldclosed(1)
+        end))
+      end)
+
+      it("stays open when setup turns fold_done off before insert mode ends", function()
+        h.open({ "text" })
+        h.type("i<PROBE><Esc>", function()
+          h.open({ "# H", "- [x] a" })
+          tickbox.setup({ fold = true })
+        end)
+        assert.are.equal(1, vim.fn.foldlevel(1))
+        assert.are.same({ false }, closed({ 1 }))
       end)
 
       it("keeps closed folds closed when setup turns fold_done off", function()
