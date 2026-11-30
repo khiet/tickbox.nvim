@@ -210,4 +210,31 @@ describe("tree", function()
       assert.are.same({ "0", "0" }, folds({ "####### seven", "- [ ] a" }))
     end)
   end)
+
+  describe("done", function()
+    local function done(lines)
+      return tree.build(lines).done
+    end
+
+    it("marks a heading whose counted tasks are all checked", function()
+      assert.are.same({ [1] = true }, done({ "# A", "- [x] a", "- [X] b", "# B", "- [x] c", "- [ ] d" }))
+    end)
+
+    it("leaves out cancelled tasks, and in-progress ones keep a heading open", function()
+      assert.are.same({ [1] = true }, done({ "# A", "- [x] a", "- [-] b", "# B", "- [x] c", "- [/] d" }))
+    end)
+
+    it("does not mark a heading with only cancelled tasks, or none", function()
+      assert.are.same({}, done({ "# A", "- [-] a", "# B", "text" }))
+    end)
+
+    it("counts the tasks under nested headings towards the outer one", function()
+      assert.are.same({ [2] = true }, done({ "# A", "## B", "- [x] b", "## C", "- [ ] c" }))
+      assert.are.same({ [1] = true, [2] = true }, done({ "# A", "## B", "- [x] b" }))
+    end)
+
+    it("never marks a task", function()
+      assert.are.same({}, done({ "- [x] p", "  - [x] c" }))
+    end)
+  end)
 end)

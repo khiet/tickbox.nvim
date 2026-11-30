@@ -12,8 +12,9 @@ local M = {}
 local ns = vim.api.nvim_create_namespace("tickbox")
 local group = vim.api.nvim_create_augroup("tickbox", { clear = true })
 
--- Buffers with an nvim_buf_attach listener, which acts when counts or fold levels change.
--- Each holds `counts` and `folds`, the tree tables the listener last saw.
+-- Buffers with an nvim_buf_attach listener, which acts when counts, fold levels or done
+-- headings change. Each holds `counts`, `folds` and `done`, the tree tables the listener
+-- last saw.
 local watched = {}
 -- The line left raw for typing in insert or replace mode, { win, buf, row }. Nil when
 -- not typing or when the current buffer is not attached.
@@ -31,12 +32,13 @@ end
 
 -- An edit repaints only the lines it touched, but a count sits on a parent or heading
 -- line that may be elsewhere. So any change to the counts repaints the buffer's windows,
--- and any change to the fold levels refreshes their folds, which go stale the same way.
+-- and the folds, which go stale the same way, are handed every edit to bring up to date.
 local function watch(buf)
   if watched[buf] or not vim.api.nvim_buf_is_loaded(buf) then
     return
   end
-  local watch_state = { folds = tree.get(buf).folds }
+  local initial = tree.get(buf)
+  local watch_state = { folds = initial.folds, done = initial.done }
   watched[buf] = watch_state
   vim.api.nvim_buf_attach(buf, false, {
     on_lines = function(_, _, _, first, last, new_last)
@@ -46,13 +48,12 @@ local function watch(buf)
       end
       local options = buffers.options()
       local current = tree.get(buf)
-      -- Tracked with the option off too, so turning it on later has a true baseline.
-      if not vim.deep_equal(current.folds, watch_state.folds) then
-        if options.fold then
-          fold.update(buf, watch_state.folds, current.folds, first, last, new_last)
-        end
-        watch_state.folds = current.folds
+      if options.fold then
+        fold.update(buf, watch_state, current, first, last, new_last)
       end
+      -- Tracked with the option off too, so turning it on later has a true baseline.
+      watch_state.folds = current.folds
+      watch_state.done = current.done
       if options.progress and not vim.deep_equal(current.counts, watch_state.counts) then
         watch_state.counts = current.counts
         vim.api.nvim__redraw({ buf = buf, valid = false })

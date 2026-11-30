@@ -11,7 +11,8 @@ local group = vim.api.nvim_create_augroup("tickbox_fold", { clear = true })
 -- never asked to fold, is left alone.
 local EXPR = "v:lua.require'tickbox.fold'.expr()"
 
--- Buffers whose levels changed during insert mode. Keyed by buffer number.
+-- Buffers whose folds went stale during insert mode. Keyed by buffer number, each a set
+-- of the headings that became done while typing, by their current line number.
 local awaiting_insert_end = {}
 
 function M.expr()
@@ -22,8 +23,22 @@ local function is_ours(win)
   return vim.wo[win].foldexpr == EXPR
 end
 
+-- Closes the fold of each heading in `lnums`, in the current window. On a line inside a
+-- closed fold, :foldclose would close the fold around that one instead, so such a line is
+-- skipped, and the last heading goes first for a sub-heading to close before its parent.
+local function close(lnums)
+  table.sort(lnums, function(a, b)
+    return a > b
+  end)
+  for _, lnum in ipairs(lnums) do
+    if vim.fn.foldclosed(lnum) == -1 then
+      vim.cmd(lnum .. "foldclose")
+    end
+  end
+end
+
 -- Skips a window that is already ours: reapplying on every BufWinEnter or :e would undo a
--- zM by resetting 'foldlevel'.
+-- zM by resetting 'foldlevel', and close a done heading the user opened.
 local function apply(win)
   if is_ours(win) then
     return
@@ -34,6 +49,9 @@ local function apply(win)
     -- Empty draws the line itself, with its highlighting, in place of a fold summary.
     vim.opt_local.foldtext = ""
     vim.opt_local.foldlevel = 99
+    if buffers.options().fold_done then
+      close(vim.tbl_keys(tree.get(0).done))
+    end
   end)
 end
 
@@ -59,23 +77,27 @@ local function sync(buf)
   end
 end
 
--- Neovim re-evaluates 'foldexpr' only near an edit, but a task can change whether a
--- heading far above it folds. Re-setting 'foldmethod' invalidates the whole window and,
--- unlike zx, keeps closed folds closed.
+-- Brings the folds of the buffer's windows up to date, opening the headings in `opens`
+-- and then closing those in `closes`.
 --
--- A new fold copies the closed state of the fold above it, which would hide the task that
--- just made it foldable, so each line in `starts` is opened. One inside a closed parent is
--- skipped: :foldopen there would open the parent.
-local function refresh(buf, starts)
+-- Neovim re-evaluates 'foldexpr' only near an edit, but a task can change whether a
+-- heading far above it folds. So with `relevel`, 'foldmethod' is set again, which
+-- invalidates the whole window and, unlike zx, keeps closed folds closed.
+--
+-- A heading inside a closed parent is not opened: :foldopen there would open the parent.
+local function refresh(buf, relevel, opens, closes)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     if is_ours(win) and vim.wo[win].foldmethod == "expr" then
       vim.api.nvim_win_call(win, function()
-        vim.opt_local.foldmethod = "expr"
-        for _, lnum in ipairs(starts) do
+        if relevel then
+          vim.opt_local.foldmethod = "expr"
+        end
+        for _, lnum in ipairs(opens) do
           if vim.fn.foldclosed(lnum) == lnum then
             vim.cmd(lnum .. "foldopen")
           end
         end
+        close(closes)
       end)
     end
   end
@@ -85,41 +107,119 @@ local function starts_fold(level)
   return level ~= nil and level:sub(1, 1) == ">"
 end
 
--- Whether `lnum` in the new text started a fold in `old`. The edit replaced 0-indexed rows
--- `first` up to `last` with rows up to `new_last`, which traces lines outside it exactly.
--- A replacement does not say which of its lines moved, so a line inside it is traced from
--- both ends, which is right unless lines were added both above and below it. A pure
--- insertion traces nothing, so its lines are new.
-local function started_fold(old, lnum, first, last, new_last)
+-- The line numbers `lnum` in the new text may have had before the edit: up to two, either
+-- of which may be nil. The edit replaced 0-indexed rows `first` up to `last` with rows up
+-- to `new_last`, which traces lines outside it exactly. A replacement does not say which
+-- of its lines moved, so a line inside it is traced from both ends, which is right unless
+-- lines were added both above and below it. A pure insertion traces nothing, so its lines
+-- are new.
+local function origins(lnum, first, last, new_last)
   local from_end = lnum - new_last + last
   if lnum <= first then
-    return starts_fold(old[lnum])
+    return lnum
   elseif lnum > new_last then
-    return starts_fold(old[from_end])
+    return from_end
   end
-  return (lnum <= last and starts_fold(old[lnum])) or (from_end > first and starts_fold(old[from_end]))
+  return lnum <= last and lnum or nil, from_end > first and from_end or nil
 end
 
--- The lines starting a fold in `new` that did not in `old`.
-local function new_starts(old, new, first, last, new_last)
-  local starts = {}
-  for lnum, level in ipairs(new) do
-    if starts_fold(level) and not started_fold(old, lnum, first, last, new_last) then
-      table.insert(starts, lnum)
+-- What an edit changed about the headings, from the tree tables `old` to `new`:
+-- `starts`: the lines starting a fold that did not before. A new fold copies the closed
+--   state of the fold above it, which would hide the task that just made it foldable, so
+--   the caller opens these.
+-- `became_done` and `stopped_done`: the foldable headings that crossed into and out of
+--   being done. A heading that was done already is in neither, which is what leaves one
+--   the user opened alone.
+local function changes(old, new, first, last, new_last)
+  local starts, became_done, stopped_done = {}, {}, {}
+  for lnum, level in ipairs(new.folds) do
+    if starts_fold(level) then
+      local a, b = origins(lnum, first, last, new_last)
+      if not (starts_fold(old.folds[a]) or starts_fold(old.folds[b])) then
+        table.insert(starts, lnum)
+      end
+      local was_done = old.done[a] or old.done[b]
+      if new.done[lnum] and not was_done then
+        table.insert(became_done, lnum)
+      elseif was_done and not new.done[lnum] then
+        table.insert(stopped_done, lnum)
+      end
     end
   end
-  return starts
+  return starts, became_done, stopped_done
 end
 
--- Brings the buffer's windows up to date after an edit changed its levels from `old` to
--- `new`, with the edit's on_lines rows. Neovim skips fold updates in insert mode and does
+local function is_typing()
+  local mode = vim.api.nvim_get_mode().mode:sub(1, 1)
+  return mode == "i" or mode == "R"
+end
+
+-- Catches the buffer's windows up on the edits that waited for typing to end.
+local function flush(buf)
+  local pending = awaiting_insert_end[buf]
+  if not pending or not vim.api.nvim_buf_is_valid(buf) then
+    awaiting_insert_end[buf] = nil
+    return
+  end
+  awaiting_insert_end[buf] = nil
+  refresh(buf, true, {}, {})
+  -- Lines moved while typing, so new starts cannot be traced to the old levels. But
+  -- typing happens at the cursor, so the fold it just made is the one here.
+  local win = vim.api.nvim_get_current_win()
+  if vim.api.nvim_win_get_buf(win) == buf and is_ours(win) then
+    vim.cmd("silent! normal! zv")
+  end
+  -- After zv, which would open a heading the typing just made done. One that stopped
+  -- being done again before the typing ended stays open.
+  local done = tree.get(buf).done
+  refresh(
+    buf,
+    false,
+    {},
+    vim.tbl_filter(function(lnum)
+      return done[lnum]
+    end, vim.tbl_keys(pending))
+  )
+end
+
+-- Brings the buffer's windows up to date after an edit, given the tree tables before and
+-- after it and the edit's on_lines rows. Neovim skips fold updates in insert mode and does
 -- not catch up afterwards for foldmethod=expr, so typing waits for the mode to end.
 function M.update(buf, old, new, first, last, new_last)
-  local mode = vim.api.nvim_get_mode().mode:sub(1, 1)
-  if mode == "i" or mode == "R" then
-    awaiting_insert_end[buf] = true
-  else
-    refresh(buf, new_starts(old, new, first, last, new_last))
+  local relevel = not vim.deep_equal(old.folds, new.folds)
+  local starts, became_done, stopped_done = changes(old, new, first, last, new_last)
+  if not buffers.options().fold_done then
+    became_done, stopped_done = {}, {}
+  end
+
+  -- Whatever the mode, since <C-o> edits in normal mode with typing still under way.
+  local pending = awaiting_insert_end[buf]
+  if pending then
+    local moved = {}
+    for lnum in pairs(pending) do
+      moved[lnum > last and lnum + new_last - last or lnum] = true
+    end
+    pending = moved
+    awaiting_insert_end[buf] = pending
+  end
+
+  if is_typing() then
+    if relevel or #became_done > 0 then
+      pending = pending or {}
+      for _, lnum in ipairs(became_done) do
+        pending[lnum] = true
+      end
+      awaiting_insert_end[buf] = pending
+      -- `r` edits in replace mode without ever firing ModeChanged, so nothing else would
+      -- catch up after it. While typing goes on, this finds the mode unchanged and waits.
+      vim.schedule(function()
+        if not is_typing() then
+          flush(buf)
+        end
+      end)
+    end
+  elseif relevel or #became_done > 0 or #stopped_done > 0 then
+    refresh(buf, relevel, vim.list_extend(starts, stopped_done), became_done)
   end
 end
 
@@ -161,15 +261,7 @@ function M.start()
       group = group,
       pattern = "[iR]*:[^iR]*",
       callback = function(args)
-        if awaiting_insert_end[args.buf] then
-          awaiting_insert_end[args.buf] = nil
-          refresh(args.buf, {})
-          -- Lines moved while typing, so new starts cannot be traced to the old levels.
-          -- But typing happens at the cursor, so the fold it just made is the one here.
-          if is_ours(vim.api.nvim_get_current_win()) then
-            vim.cmd("silent! normal! zv")
-          end
-        end
+        flush(args.buf)
       end,
     })
   end

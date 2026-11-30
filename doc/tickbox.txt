@@ -62,6 +62,7 @@ Defaults: >lua
       progress = false,
       auto_check_parent = false,
       fold = false,
+      fold_done = false,
       links = true,
       compact = true,
     })
@@ -78,6 +79,9 @@ Defaults: >lua
                 with a descendant that is not. See |tickbox-progress|.
     fold        Fold headings that have tasks in attached buffers. Off, the
                 plugin leaves every fold option untouched. See |tickbox-fold|.
+    fold_done   With `fold` on, close the fold of a heading whose counted
+                tasks are all checked. Without `fold` it does nothing. See
+                |tickbox-fold-done|.
     links       Draw inline links on task lines as their label, in
                 |TickboxLink|. `links = false` draws them raw. See
                 |tickbox-links|.
@@ -161,6 +165,26 @@ takes the `fold` item of 'fillchars'.
 A toggle, cycle or set with the cursor on a closed heading does nothing and
 returns false, as on any non-task line. A visual selection over a closed fold
 acts on the tasks in it.
+
+                                                           *tickbox-fold-done*
+With `fold_done = true` as well, a done heading closes by itself. A heading is
+done when it has at least one counted task and every counted task is checked,
+by the rules in |tickbox-progress|: cancelled tasks are left out, a heading
+with only cancelled tasks is not done, and tasks under nested headings count
+towards the outer heading. Only headings close; a checked task with
+descendants does not fold.
+
+A done heading starts closed when a window first gets the folds. After that a
+fold closes when an edit makes its heading done and opens when an edit makes
+it not done, whether by a toggle, cycle or set, |tickbox-progress| checking a
+parent, typing, or undo. A done heading you open with |zo| or |zR| stays open
+until it next becomes done. Each heading is judged by itself, so a done
+sub-heading closes under a parent that is not done.
+
+An edit typed in insert or replace mode takes effect when the mode ends. The
+cursor is not moved: when the fold it is in closes, it shows on the heading.
+Reloading with |:edit| and calling `setup` again keep each window's folds as
+they are, and turning `fold_done` off neither closes nor opens anything.
 
 ==============================================================================
 COMPACT BOX                                                  *tickbox-compact*

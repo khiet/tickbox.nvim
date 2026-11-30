@@ -25,7 +25,7 @@ boxes and nothing else.
 - `<CR>`, `o` and `O` can start the next task for you.
 - `done/total` counts on parent tasks and headings.
 - Parents tick themselves once every child is done.
-- Headings with tasks fold, with native `za`, `zM` and `zR`.
+- Headings with tasks fold, with native `za`, `zM` and `zR`, and a heading whose tasks are all done can close by itself.
 - The box sits one space from the task's text, so lines indented under a task line up with it.
 - Links on task lines draw as just their label, and `gx` still opens them.
 - No default keymaps. No treesitter or `conceallevel` once `links` and `compact` are both off.
@@ -33,7 +33,7 @@ boxes and nothing else.
 To turn on everything that is off by default:
 
 ```lua
-opts = { progress = true, auto_check_parent = true, fold = true }
+opts = { progress = true, auto_check_parent = true, fold = true, fold_done = true }
 ```
 
 ## Requirements
@@ -97,6 +97,7 @@ require("tickbox").setup({
   progress = false,                            -- done/total on parents and headings
   auto_check_parent = false,                   -- keep parents in step with children
   fold = false,                                -- fold headings that have tasks
+  fold_done = false,                           -- close a heading once its tasks are all checked
   links = true,                                -- draw links on task lines as their label
   compact = true,                              -- draw the box one space from the task text
 })
@@ -106,6 +107,7 @@ require("tickbox").setup({
 - `progress`: every parent task and heading with at least one counted task shows `done/total` at the end of its line, in `TickboxProgress`. See [Progress and parents](#progress-and-parents).
 - `auto_check_parent`: after a toggle, cycle or set, an ancestor whose counted descendants are all checked becomes `[x]`, and a checked ancestor with a descendant that is not becomes `[ ]`.
 - `fold`: headings that have tasks fold in attached buffers. Off, the plugin leaves every fold option untouched. See [Folding](#folding).
+- `fold_done`: with `fold` on, a heading whose counted tasks are all checked closes its fold. Without `fold` it does nothing. See [Folding](#folding).
 - `links`: an inline link on a task line draws as its label, in `TickboxLink`. `links = false` draws links raw. See [Links](#links).
 - `compact`: the box draws one space from the task's text. `compact = false` pads the box to the width of `- [ ]`, so the text stays in its raw column. See [Compact box](#compact-box).
 
@@ -132,7 +134,9 @@ With `progress = true`, every parent task and heading shows `done/total` for the
 
 ### Folding
 
-With `fold = true`, headings that have tasks under them fold with the native `za`, `zc`, `zM` and `zR`. It sets `foldmethod`, `foldexpr`, `foldtext` and `foldlevel` on attached buffers, and folds start open. A closed heading keeps its own text and highlighting and, with `progress`, its count; the rest of the line takes the `fold` item of `fillchars`. Full rules: `:h tickbox-fold`.
+With `fold = true`, headings that have tasks under them fold with the native `za`, `zc`, `zM` and `zR`. It sets `foldmethod`, `foldexpr`, `foldtext` and `foldlevel` on attached buffers, and folds start open. A closed heading keeps its own text and highlighting and, with `progress`, its count; the rest of the line takes the `fold` item of `fillchars`.
+
+With `fold_done = true` as well, a heading whose counted tasks are all checked starts closed, closes when its last task is checked, and opens again when one is unchecked. Cancelled tasks are not counted, and one you open with `zo` stays open. Full rules: `:h tickbox-fold`.
 
 ### Compact box
 
