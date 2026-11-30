@@ -187,8 +187,14 @@ end
 -- not catch up afterwards for foldmethod=expr, so typing waits for the mode to end.
 function M.update(buf, old, new, first, last, new_last)
   local relevel = not vim.deep_equal(old.folds, new.folds)
+  local fold_done = buffers.options().fold_done
+  -- Most edits end here. With the levels unchanged no line moved, so the done headings
+  -- compare by line number and nothing waiting for typing to end needs moving.
+  if not relevel and (not fold_done or vim.deep_equal(old.done, new.done)) then
+    return
+  end
   local starts, became_done, stopped_done = changes(old, new, first, last, new_last)
-  if not buffers.options().fold_done then
+  if not fold_done then
     became_done, stopped_done = {}, {}
   end
 
