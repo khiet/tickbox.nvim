@@ -22,20 +22,22 @@ local function heading_level(line)
   return hashes and #hashes <= 6 and #hashes or nil
 end
 
--- The done/total rule. Returns `done, total` over the tasks on `lnums`: cancelled tasks
--- are left out, checked tasks are done. `overlay`, by line number, gives states to count
--- in place of the tasks' own, so a caller planning edits can count the tree as it will
--- be without rebuilding it.
+-- The done/total rule. Returns `done, total, started` over the tasks on `lnums`:
+-- cancelled tasks are left out, checked tasks are done, and in-progress and checked
+-- tasks are started. `overlay`, by line number, gives states to count in place of the
+-- tasks' own, so a caller planning edits can count the tree as it will be without
+-- rebuilding it.
 function M.count(tasks, lnums, overlay)
-  local done, total = 0, 0
+  local done, total, started = 0, 0, 0
   for _, lnum in ipairs(lnums) do
     local name = overlay and overlay[lnum] or tasks[lnum].state
     if state.counts(name) then
       total = total + 1
       done = done + (state.is_done(name) and 1 or 0)
+      started = started + (state.is_started(name) and 1 or 0)
     end
   end
-  return done, total
+  return done, total, started
 end
 
 -- The line numbers of every task under the task on `lnum`, in buffer order.

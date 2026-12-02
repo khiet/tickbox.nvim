@@ -8,11 +8,11 @@ M.order = { "unchecked", "in_progress", "checked", "cancelled" }
 -- Per state: `interior` is the character written between the brackets, `reads` any
 -- others read as the same state; `highlight` is the group its glyph is drawn with and
 -- `link` the group that defaults to; `icon` the default glyph; `role` is how the state
--- figures in counts: "open", "done" or "excluded"; `successor` is filled in from
--- `order` below.
+-- figures in counts: "open", "started", "done" or "excluded"; `successor` is filled in
+-- from `order` below.
 M.states = {
   unchecked = { interior = " ", highlight = "TickboxUnchecked", link = "Comment", icon = "󰄱", role = "open" },
-  in_progress = { interior = "/", highlight = "TickboxInProgress", link = "DiagnosticWarn", icon = "󰡖", role = "open" },
+  in_progress = { interior = "/", highlight = "TickboxInProgress", link = "DiagnosticWarn", icon = "󰡖", role = "started" },
   checked = { interior = "x", reads = { "X" }, highlight = "TickboxChecked", link = "DiagnosticOk", icon = "󰱒", role = "done" },
   cancelled = { interior = "-", highlight = "TickboxCancelled", link = "Comment", icon = "󰅗", role = "excluded" },
 }
@@ -27,6 +27,10 @@ for i, name in ipairs(M.order) do
   if entry.role == "done" then
     -- Exactly one state has the "done" role, so this assignment happens once.
     M.done = name
+  elseif entry.role == "started" then
+    -- Likewise one state has the "started" role: the one a parent takes while the work
+    -- under it is under way.
+    M.started = name
   end
   for _, char in ipairs(entry.reads or {}) do
     M.of_interior[char] = name
@@ -35,6 +39,12 @@ end
 
 function M.is_done(name)
   return M.states[name].role == "done"
+end
+
+-- Whether work on a task in the state has begun: under way or finished.
+function M.is_started(name)
+  local role = M.states[name].role
+  return role == "started" or role == "done"
 end
 
 -- Whether a task in the state appears in done/total counts.

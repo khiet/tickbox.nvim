@@ -92,14 +92,19 @@ describe("plan with auto_check_parent", function()
     assert.are.same({ [2] = "checked" }, edits({ "- [ ] parent", "  - [ ] a" }, 2, 2, plan.toggle))
   end)
 
+  it("marks an unchecked parent in progress when a child starts", function()
+    local lines = { "- [ ] parent", "  - [ ] a", "  - [ ] b" }
+    assert.are.same({ [1] = "in_progress", [2] = "in_progress" }, auto(lines, 2, 2, plan.cycle))
+  end)
+
   it("checks the parent and the grandparent it completes", function()
     local lines = { "- [ ] top", "  - [x] done", "  - [ ] mid", "    - [x] b", "    - [ ] c", "    - [-] gone" }
     assert.are.same({ [1] = "checked", [3] = "checked", [5] = "checked" }, auto(lines, 5, 5, plan.toggle))
   end)
 
-  it("checks the parent but not a grandparent with other open tasks", function()
+  it("checks the parent and marks a grandparent with other open tasks in progress", function()
     local lines = { "- [ ] top", "  - [ ] other", "  - [ ] mid", "    - [ ] c" }
-    assert.are.same({ [3] = "checked", [4] = "checked" }, auto(lines, 4, 4, plan.toggle))
+    assert.are.same({ [1] = "in_progress", [3] = "checked", [4] = "checked" }, auto(lines, 4, 4, plan.toggle))
   end)
 
   it("checks an in-progress parent once its children are done", function()
@@ -111,9 +116,29 @@ describe("plan with auto_check_parent", function()
     assert.are.same({ [1] = "unchecked", [2] = "unchecked", [3] = "unchecked" }, auto(lines, 3, 3, plan.toggle))
   end)
 
-  it("unchecks a checked parent when a cycle moves a child to in progress", function()
-    local lines = { "- [x] parent", "  - [ ] a", "  - [x] b" }
-    assert.are.same({ [1] = "unchecked", [2] = "in_progress" }, auto(lines, 2, 2, plan.cycle))
+  it("marks a checked parent in progress when a child is unchecked and another stays checked", function()
+    local lines = { "- [x] parent", "  - [x] a", "  - [x] b" }
+    assert.are.same({ [1] = "in_progress", [2] = "unchecked" }, auto(lines, 2, 2, plan.toggle))
+  end)
+
+  it("marks every ancestor of a started task in progress", function()
+    local lines = { "- [ ] top", "  - [ ] mid", "    - [ ] low", "      - [ ] leaf", "  - [ ] other" }
+    assert.are.same(
+      { [1] = "in_progress", [2] = "in_progress", [3] = "in_progress", [4] = "in_progress" },
+      auto(lines, 4, 4, plan.cycle)
+    )
+  end)
+
+  it("unchecks an in-progress parent once none of its children is started", function()
+    -- Set by hand: nothing under the parent was ever started.
+    local lines = { "- [/] parent", "  - [-] a", "  - [ ] b" }
+    assert.are.same({ [1] = "unchecked", [2] = "unchecked" }, auto(lines, 2, 2, plan.cycle))
+    lines = { "- [/] parent", "  - [/] a", "  - [ ] b" }
+    assert.are.same({ [1] = "unchecked", [2] = "cancelled" }, auto(lines, 2, 2, plan.set("cancelled")))
+  end)
+
+  it("leaves a parent whose children are all cancelled as it is", function()
+    assert.are.same({ [2] = "cancelled" }, auto({ "- [/] parent", "  - [/] a" }, 2, 2, plan.set("cancelled")))
   end)
 
   it("checks the parent when the last unfinished child is cancelled", function()
@@ -125,8 +150,8 @@ describe("plan with auto_check_parent", function()
     local lines = { "- [ ] top", "  - [-] mid", "    - [ ] c" }
     -- With mid cancelled, c is top's only counted descendant.
     assert.are.same({ [1] = "checked", [3] = "checked" }, auto(lines, 3, 3, plan.toggle))
-    lines = { "- [x] top", "  - [x] other", "  - [-] mid", "    - [x] c" }
-    assert.are.same({ [1] = "unchecked", [4] = "unchecked" }, auto(lines, 4, 4, plan.toggle))
+    lines = { "- [ ] top", "  - [ ] other", "  - [-] mid", "    - [ ] c" }
+    assert.are.same({ [1] = "in_progress", [4] = "in_progress" }, auto(lines, 4, 4, plan.cycle))
   end)
 
   it("never changes an edited parent's children", function()
@@ -147,6 +172,13 @@ describe("plan with auto_check_parent", function()
   it("keeps a parent the range itself edited", function()
     local lines = { "- [ ] parent", "  - [ ] a", "  - [ ] b" }
     assert.are.same({ [1] = "checked", [2] = "checked" }, auto(lines, 1, 2, plan.toggle))
+  end)
+
+  it("derives the ancestor above a range once and keeps the range as set", function()
+    local lines = { "- [ ] top", "  - [ ] parent", "    - [ ] a", "  - [ ] other" }
+    assert.are.same({ [1] = "in_progress", [2] = "checked", [3] = "checked" }, auto(lines, 2, 3, plan.toggle))
+    lines = { "- [ ] top", "  - [x] parent", "    - [ ] a", "  - [ ] other" }
+    assert.are.same({ [1] = "in_progress", [3] = "checked" }, auto(lines, 2, 3, plan.set("checked")))
   end)
 
   it("keeps a range task that was already in the state", function()

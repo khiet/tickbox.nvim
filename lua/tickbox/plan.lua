@@ -26,9 +26,9 @@ function M.set(name)
 end
 
 -- Adds to `edits` the ancestor edits that bring the ancestors of the edited tasks in
--- line with their descendants: an ancestor whose counted descendants are all checked
--- becomes checked, and a checked one with a descendant that is not becomes unchecked.
--- Cancelled ancestors are left alone, and so is every line in `range_tasks`, edited or
+-- line with their descendants. An ancestor's state is derived from its counted
+-- descendants: all checked makes it checked, any started makes it in progress, none
+-- started makes it unchecked, whatever it was set to by hand. Cancelled ancestors are left alone, and so is every line in `range_tasks`, edited or
 -- not, so a range never undoes its own result. Counts read the edits planned so far in
 -- place of the snapshot, so the whole plan rests on one tree.
 local function propagate(tasks, edits, range_tasks)
@@ -55,14 +55,16 @@ local function propagate(tasks, edits, range_tasks)
 
   for _, lnum in ipairs(order) do
     local current = edits[lnum] or tasks[lnum].state
-    local done, total = tree.count(tasks, tree.descendants(tasks, lnum), edits)
+    local done, total, started = tree.count(tasks, tree.descendants(tasks, lnum), edits)
     local target
     if not state.counts(current) or total == 0 then
       target = nil
     elseif done == total then
       target = state.done
-    elseif state.is_done(current) then
-      target = state.toggled(current)
+    elseif started > 0 then
+      target = state.started
+    else
+      target = state.order[1]
     end
     if target and target ~= current then
       edits[lnum] = target
