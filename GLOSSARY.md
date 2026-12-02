@@ -13,7 +13,8 @@ Terms the code and its tickets use. Each names one concept; use it, not a synony
 - **Toggle**: a done/not-done switch. Checked becomes unchecked; every other state becomes checked.
 - **Cycle**: advance a task to its successor: unchecked, in progress, checked, cancelled, unchecked.
 - **Set**: put a task in a named state. A task already in that state is left unedited.
-- **Propagate** (auto-check): after an edit, bring ancestors in line with their descendants. Never changes descendants, cancelled ancestors or headings.
+- **Started**: a task that is in progress or checked.
+- **Propagate** (auto-check): after a toggle, cycle or set, give each ancestor the state its counted descendants call for: checked when all are checked, in progress when any is started, unchecked when none is. Never changes descendants, cancelled ancestors or headings.
 - **Attached**: a buffer whose filetype is in the configured `filetypes`. Toggling, cycling, setting and continuation work only in attached buffers.
 - **Disabled**: an attached buffer whose rendering was turned off with `disable`. Editing actions ignore it.
 - **Foldable heading**: a heading with at least one task under it, cancelled or not. With `fold` on it has a fold, running through the line before the next heading of the same or a higher level. Its **fold level** is the number of foldable headings open at it, not its `#`s.

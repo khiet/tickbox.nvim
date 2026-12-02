@@ -60,7 +60,7 @@ Defaults: >lua
         cancelled = "󰅗",
       },
       progress = false,
-      auto_check_parent = false,
+      auto_check_parent = true,
       fold = false,
       fold_done = false,
       links = true,
@@ -74,9 +74,9 @@ Defaults: >lua
                 line with at least one counted task, in |TickboxProgress|.
                 See |tickbox-progress|.
     auto_check_parent
-                After a toggle, cycle or set, check an ancestor whose counted
-                descendants are all checked, and uncheck a checked ancestor
-                with a descendant that is not. See |tickbox-progress|.
+                After a toggle, cycle or set, give each ancestor the state its
+                counted descendants call for: checked, in progress or
+                unchecked. See |tickbox-progress|.
     fold        Fold headings that have tasks in attached buffers. Off, the
                 plugin leaves every fold option untouched. See |tickbox-fold|.
     fold_done   With `fold` on, close the fold of a heading whose counted
@@ -114,7 +114,8 @@ stays as written when set to `checked`.
 ==============================================================================
 PROGRESS AND PARENTS                                        *tickbox-progress*
 
-Both are off by default; see the `progress` and `auto_check_parent` options.
+See the `progress` option, off by default, and `auto_check_parent`, on by
+default.
 
 A task's descendants are the task lines after it with a greater indentation,
 up to the first non-blank line indented the same or less. Blank lines and
@@ -131,11 +132,23 @@ are left out, and a total of 0 shows nothing. Counts follow |:Tickbox|
 `disable` and `enable` like the icons, and stay visible on the line being
 typed.
 
-With `auto_check_parent`, the change walks up through every ancestor. It never
-changes a task's descendants, never touches a cancelled ancestor, and never
-uses headings. A toggle, cycle or set and the parents it updates are one undo
-step, and a range updates parents once after all its edits, leaving the tasks
-in the range as the range set them.
+With `auto_check_parent`, the change walks up through every ancestor, and each
+takes the state its counted descendants call for:
+
+    all checked                                   `[x]`
+    not all checked, at least one in progress     `[/]`
+      or checked
+    none in progress or checked                   `[ ]`
+
+The ancestor's own state does not enter into it, so a parent set to `[/]` by
+hand returns to `[ ]` the next time a task under it is toggled, cycled or set
+while none is started. An ancestor whose descendants are all cancelled is left
+alone.
+
+Propagation never changes a task's descendants, never touches a cancelled
+ancestor, and never uses headings. A toggle, cycle or set and the parents it
+updates are one undo step, and a range updates parents once after all its
+edits, leaving the tasks in the range as the range set them.
 
 Fenced lines are ignored, as everywhere else.
 

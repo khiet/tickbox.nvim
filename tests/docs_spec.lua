@@ -38,7 +38,7 @@ local surface = {
   "TickboxCheckedText",
   "TickboxProgress",
   "progress = false",
-  "auto_check_parent = false",
+  "auto_check_parent = true",
   "fold = false",
   "fold_done = false",
   "links = true",
@@ -186,7 +186,7 @@ describe("docs", function()
     it("lists folding in Features and shows every opt-in option on", function()
       between("fold", "## Features", "## Requirements")
       between(
-        "opts = { progress = true, auto_check_parent = true, fold = true, fold_done = true }",
+        "opts = { progress = true, fold = true, fold_done = true }",
         "## Features",
         "## Requirements"
       )

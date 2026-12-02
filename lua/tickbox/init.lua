@@ -18,9 +18,9 @@ local defaults = {
   icons = default_icons,
   -- Draws done/total at the end of parent task and heading lines.
   progress = false,
-  -- After a toggle or cycle, checks an ancestor whose counted descendants are all
-  -- checked and unchecks a checked one whose are not.
-  auto_check_parent = false,
+  -- After a toggle, cycle or set, derives each ancestor's state from its counted
+  -- descendants: checked, in progress or unchecked.
+  auto_check_parent = true,
   -- Folds headings that have tasks. Off leaves every fold option untouched.
   fold = false,
   -- Closes the fold of a heading whose counted tasks are all checked. Needs `fold`.

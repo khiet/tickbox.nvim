@@ -24,7 +24,7 @@ boxes and nothing else.
 - Toggle or cycle the task under the cursor, or every task in a selection. `.` repeats.
 - `<CR>`, `o` and `O` can start the next task for you.
 - `done/total` counts on parent tasks and headings.
-- Parents tick themselves once every child is done.
+- Parents follow their children: in progress once any child is started, ticked once every child is done.
 - Headings with tasks fold, with native `za`, `zM` and `zR`, and a heading whose tasks are all done can close by itself.
 - The box sits one space from the task's text, so lines indented under a task line up with it.
 - Links on task lines draw as just their label, and `gx` still opens them.
@@ -33,7 +33,7 @@ boxes and nothing else.
 To turn on everything that is off by default:
 
 ```lua
-opts = { progress = true, auto_check_parent = true, fold = true, fold_done = true }
+opts = { progress = true, fold = true, fold_done = true }
 ```
 
 ## Requirements
@@ -95,7 +95,7 @@ require("tickbox").setup({
     cancelled = "󰅗",
   },
   progress = false,                            -- done/total on parents and headings
-  auto_check_parent = false,                   -- keep parents in step with children
+  auto_check_parent = true,                    -- keep parents in step with children
   fold = false,                                -- fold headings that have tasks
   fold_done = false,                           -- close a heading once its tasks are all checked
   links = true,                                -- draw links on task lines as their label
@@ -105,7 +105,7 @@ require("tickbox").setup({
 
 - `filetypes`: with lazy.nvim, extra filetypes also need listing in both `ft` fields of the plugin spec, or the plugin stays unloaded and unmapped there.
 - `progress`: every parent task and heading with at least one counted task shows `done/total` at the end of its line, in `TickboxProgress`. See [Progress and parents](#progress-and-parents).
-- `auto_check_parent`: after a toggle, cycle or set, an ancestor whose counted descendants are all checked becomes `[x]`, and a checked ancestor with a descendant that is not becomes `[ ]`.
+- `auto_check_parent`: after a toggle, cycle or set, each ancestor takes the state its counted descendants call for: `[x]` when all are checked, `[/]` when at least one is in progress or checked, `[ ]` when none is. Set it to `false` to leave parents as you wrote them.
 - `fold`: headings that have tasks fold in attached buffers. Off, the plugin leaves every fold option untouched. See [Folding](#folding).
 - `fold_done`: with `fold` on, a heading whose counted tasks are all checked closes its fold. Without `fold` it does nothing. See [Folding](#folding).
 - `links`: an inline link on a task line draws as its label, in `TickboxLink`. `links = false` draws links raw. See [Links](#links).
@@ -130,7 +130,7 @@ Toggling is a done/not-done switch: a checked task becomes `[ ]` and every other
 
 ### Progress and parents
 
-With `progress = true`, every parent task and heading shows `done/total` for the tasks under it. Cancelled tasks are not counted. With `auto_check_parent = true`, ticking the last child ticks the parent, and unticking a child unticks it again, in the same undo step. Nesting follows indentation: a task's descendants are the task lines below it with greater indentation, and a heading holds every task up to the next heading of the same or a higher level. Full rules: `:h tickbox-progress`.
+With `progress = true`, every parent task and heading shows `done/total` for the tasks under it. Cancelled tasks are not counted. With `auto_check_parent = true`, starting or ticking a child puts the parent in progress, ticking the last child ticks the parent, and taking the children back to `[ ]` unticks it again, in the same undo step. Nesting follows indentation: a task's descendants are the task lines below it with greater indentation, and a heading holds every task up to the next heading of the same or a higher level. Full rules: `:h tickbox-progress`.
 
 ### Folding
 

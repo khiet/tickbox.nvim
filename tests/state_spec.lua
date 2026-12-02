@@ -46,6 +46,17 @@ describe("state", function()
     assert.are.same({ "unchecked", "in_progress", "checked" }, counted)
   end)
 
+  it("treats in progress and checked as started, with in progress the state for work under way", function()
+    local started = {}
+    for _, name in ipairs(state.order) do
+      if state.is_started(name) then
+        table.insert(started, name)
+      end
+    end
+    assert.are.same({ "in_progress", "checked" }, started)
+    assert.are.equal("in_progress", state.underway)
+  end)
+
   it("reads each written interior back as its state, and X as checked too", function()
     for _, name in ipairs(state.order) do
       assert.are.equal(name, state.of_interior[state.states[name].interior])
