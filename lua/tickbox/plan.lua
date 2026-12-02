@@ -28,9 +28,10 @@ end
 -- Adds to `edits` the ancestor edits that bring the ancestors of the edited tasks in
 -- line with their descendants. An ancestor's state is derived from its counted
 -- descendants: all checked makes it checked, any started makes it in progress, none
--- started makes it unchecked, whatever it was set to by hand. Cancelled ancestors are left alone, and so is every line in `range_tasks`, edited or
--- not, so a range never undoes its own result. Counts read the edits planned so far in
--- place of the snapshot, so the whole plan rests on one tree.
+-- started makes it unchecked, whatever it was set to by hand. Cancelled ancestors are
+-- left alone, and so is every line in `range_tasks`, edited or not, so a range never
+-- undoes its own result. Counts read the edits planned so far in place of the snapshot,
+-- so the whole plan rests on one tree.
 local function propagate(tasks, edits, range_tasks)
   local pending = {}
   for lnum in pairs(edits) do
@@ -62,7 +63,7 @@ local function propagate(tasks, edits, range_tasks)
     elseif done == total then
       target = state.done
     elseif started > 0 then
-      target = state.started
+      target = state.underway
     else
       target = state.order[1]
     end

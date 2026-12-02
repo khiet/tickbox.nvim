@@ -135,9 +135,10 @@ typed.
 With `auto_check_parent`, the change walks up through every ancestor, and each
 takes the state its counted descendants call for:
 
-    all checked                              `[x]`
-    at least one in progress or checked      `[/]`
-    none in progress or checked              `[ ]`
+    all checked                                   `[x]`
+    not all checked, at least one in progress     `[/]`
+      or checked
+    none in progress or checked                   `[ ]`
 
 The ancestor's own state does not enter into it, so a parent set to `[/]` by
 hand returns to `[ ]` the next time a task under it is toggled, cycled or set
@@ -145,9 +146,9 @@ while none is started. An ancestor whose descendants are all cancelled is left
 alone.
 
 Propagation never changes a task's descendants, never touches a cancelled
-ancestor, and never uses headings. A toggle, cycle or set and the parents it updates are one undo
-step, and a range updates parents once after all its edits, leaving the tasks
-in the range as the range set them.
+ancestor, and never uses headings. A toggle, cycle or set and the parents it
+updates are one undo step, and a range updates parents once after all its
+edits, leaving the tasks in the range as the range set them.
 
 Fenced lines are ignored, as everywhere else.
 

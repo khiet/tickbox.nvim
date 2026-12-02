@@ -54,7 +54,7 @@ describe("state", function()
       end
     end
     assert.are.same({ "in_progress", "checked" }, started)
-    assert.are.equal("in_progress", state.started)
+    assert.are.equal("in_progress", state.underway)
   end)
 
   it("reads each written interior back as its state, and X as checked too", function()
